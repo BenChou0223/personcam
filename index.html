@@ -1,0 +1,668 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#0b1f1b">
+<title>PersonCam 看到人就拍</title>
+<style>
+:root{color-scheme:dark;--bg:#0b1f1b;--panel:#11302a;--line:#21473e;--ink:#eaf6d6;--dim:#9db5a6;--lime:#c6f36b;--coral:#ff6f59}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html{-webkit-text-size-adjust:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"PingFang TC","Noto Sans TC","Microsoft JhengHei",sans-serif;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);overflow-x:clip}
+main{max-width:860px;margin:0 auto;padding:10px 14px 48px}
+button{font:inherit;color:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+button:focus-visible,input:focus-visible,summary:focus-visible{outline:3px solid var(--lime);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+
+<style>
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 14px}
+h1{margin:0;font-size:clamp(24px,6vw,34px);line-height:1.05;font-weight:800}
+h1 small{display:block;font-size:14px;font-weight:500;color:var(--dim);margin-top:5px}
+#pill{flex:none;padding:6px 12px;border-radius:99px;font-size:14px;font-weight:700;background:var(--panel);border:1px solid var(--line);color:var(--dim)}
+#pill[data-mode=on]{background:var(--lime);color:#0b1f1b;border-color:var(--lime)}
+#pill[data-mode=load]{color:var(--ink)}
+#pill[data-mode=err]{background:var(--coral);color:#1a0d0a;border-color:var(--coral)}
+</style>
+<header>
+  <h1>PersonCam<small>畫面出現人就自動拍照</small></h1>
+  <div id="pill">待機</div>
+</header>
+
+<style>
+#stage{position:relative;width:100%;margin:0 auto;aspect-ratio:3/4;background:#000;border-radius:16px;overflow:hidden;border:1px solid var(--line)}
+#stage video,#stage canvas{position:absolute;inset:0;width:100%;height:100%;display:block}
+#hint{position:absolute;inset:0;display:grid;place-items:center;text-align:center;padding:24px;color:var(--dim);font-size:16px}
+#hint b{display:block;color:var(--ink);font-size:22px;margin-bottom:6px}
+#flash{position:absolute;inset:0;background:#fff;opacity:0;pointer-events:none;transition:opacity .4s}
+#flash.on{opacity:.75;transition:none}
+#rec{position:absolute;top:12px;right:12px;display:none;align-items:center;gap:6px;background:rgba(0,0,0,.55);padding:4px 10px;border-radius:99px;font-size:13px;font-weight:700}
+#rec::before{content:"";width:9px;height:9px;border-radius:50%;background:var(--coral)}
+#stage.running #rec{display:flex}
+</style>
+<div id="stage">
+  <video id="v" playsinline muted autoplay></video>
+  <canvas id="ov"></canvas>
+  <div id="flash"></div>
+  <div id="rec">偵測中</div>
+  <div id="hint"><div><b>按下「開始偵測」</b><span id="hintSub">AI 模型下載中…</span></div></div>
+</div>
+
+<style>
+.bar{display:flex;gap:10px;margin:14px 0}
+#go{flex:1;min-height:56px;border:0;border-radius:14px;background:var(--lime);color:#0b1f1b;font-size:19px;font-weight:800}
+#go.on{background:var(--coral);color:#1a0d0a}
+#go:disabled{opacity:.6}
+#flip{flex:none;width:64px;border-radius:14px;border:1px solid var(--line);background:var(--panel);display:grid;place-items:center;gap:0;font-size:13px;font-weight:700;padding:6px 0}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;background:var(--line);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.stats div{background:var(--panel);padding:8px 10px}
+.stats b{display:block;font-size:22px;line-height:1.2;font-variant-numeric:tabular-nums}
+.stats span{font-size:13px;color:var(--dim)}
+#msg{margin:12px 0 0;padding:12px 14px;border-radius:12px;background:#3a1c16;border:1px solid var(--coral);color:#ffd9d2}
+#tgLine{margin:10px 2px 0;font-size:14px;color:var(--dim)}
+</style>
+<div class="bar">
+  <button id="go" type="button">開始偵測</button>
+  <button id="flip" type="button" aria-label="切換前後鏡頭">
+    <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 0 0-14.9-3.5M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.9 3.5M20 20v-4h-4"/></svg>
+    <span id="flipT">後鏡頭</span>
+  </button>
+</div>
+<div class="stats">
+  <div><b id="fps">–</b><span>偵測 fps</span></div>
+  <div><b id="ppl">0</b><span>畫面人數</span></div>
+  <div><b id="shotsN">0</b><span>已拍</span></div>
+  <div><b id="awake">–</b><span>螢幕常亮</span></div>
+</div>
+<p id="msg" hidden></p>
+<p id="tgLine" hidden></p>
+
+<style>
+details{margin-top:14px;background:var(--panel);border:1px solid var(--line);border-radius:12px}
+summary{padding:12px 14px;font-weight:700;min-height:44px;cursor:pointer}
+.set{padding:0 14px 14px;display:grid;gap:14px}
+.set label{display:grid;gap:2px}
+.row{display:flex;justify-content:space-between;gap:8px}
+.row output{color:var(--lime);font-weight:700;font-variant-numeric:tabular-nums}
+.set small{color:var(--dim);font-size:13px}
+input[type=range]{width:100%;accent-color:var(--lime);height:32px;margin:0}
+.set label.chk{display:flex;align-items:center;gap:10px;min-height:44px}
+.chk input{width:22px;height:22px;accent-color:var(--lime);flex:none}
+</style>
+<details>
+  <summary>拍照設定</summary>
+  <div class="set">
+    <label><span class="row">信心門檻 <output id="tho"></output></span>
+      <input id="th" type="range" min="30" max="95" step="5">
+      <small>越高越不容易誤拍，但遠處或半身的人可能抓不到</small></label>
+    <label><span class="row">拍照間隔 <output id="gapo"></output></span>
+      <input id="gap" type="range" min="1" max="30" step="1">
+      <small>人一直在畫面中時，每隔多久再拍一張</small></label>
+    <label><span class="row">連續確認 <output id="needo"></output></span>
+      <input id="need" type="range" min="1" max="6" step="1">
+      <small>連續偵測到幾次才拍，用來濾掉一閃而過的誤判</small></label>
+    <label class="chk"><input id="stamp" type="checkbox">照片左下角印上時間與人數</label>
+    <label class="chk"><input id="box" type="checkbox">照片上畫出偵測框</label>
+  </div>
+</details>
+
+<style>
+.badge{margin-left:6px;font-size:13px;font-weight:700;color:var(--dim)}
+.txt{width:100%;min-height:44px;padding:8px 12px;border-radius:10px;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:16px/1.3 ui-monospace,Menlo,monospace}
+.note{margin:0;color:var(--dim);font-size:14px}
+#tgChats:empty{display:none}
+</style>
+<details>
+  <summary>Telegram 推播<span id="tgBadge" class="badge">關</span></summary>
+  <div class="set">
+    <label class="chk"><input id="tgOn" type="checkbox">拍到照片就傳到 Telegram</label>
+    <label><span>Bot Token</span>
+      <input id="tgTok" class="txt" type="password" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="123456789:AA…">
+      <small>只存在這支手機的瀏覽器裡，不會放進網頁檔案</small></label>
+    <label><span>Chat ID</span>
+      <input id="tgChat" class="txt" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="例如 123456789"></label>
+    <div class="acts">
+      <button id="tgFind" class="btn" type="button">找 Chat ID</button>
+      <button id="tgTest" class="btn" type="button">傳測試訊息</button>
+    </div>
+    <div id="tgChats" class="acts"></div>
+    <p id="tgMsg" class="note"></p>
+  </div>
+</details>
+
+<style>
+.gal{margin-top:24px}
+.gh{display:flex;flex-wrap:wrap;align-items:baseline;justify-content:space-between;gap:10px;margin-bottom:10px}
+h2{margin:0;font-size:22px}
+h2 span{color:var(--dim);font-size:15px;font-weight:500;margin-left:6px}
+.acts{display:flex;gap:8px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 14px;border-radius:12px;border:1px solid var(--line);background:var(--panel);font-weight:700;font-size:15px}
+.btn.pri{background:var(--lime);color:#0b1f1b;border-color:var(--lime)}
+.btn:disabled{opacity:.45}
+#grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(100px,1fr));gap:6px}
+.th{position:relative;padding:0;border:0;border-radius:10px;overflow:hidden;aspect-ratio:3/4;background:#000}
+.th img{width:100%;height:100%;object-fit:cover;display:block}
+.th span{position:absolute;left:0;right:0;bottom:0;padding:3px 6px;font-size:13px;background:linear-gradient(transparent,rgba(0,0,0,.8));text-align:left}
+.th.new::after{content:"";position:absolute;top:6px;right:6px;width:10px;height:10px;border-radius:50%;background:var(--coral);box-shadow:0 0 0 2px #000}
+.empty{color:var(--dim);grid-column:1/-1;margin:6px 0}
+#more{margin-top:10px;width:100%}
+#dbnote{color:var(--coral);font-size:14px;margin:0 0 8px}
+</style>
+<section class="gal">
+  <div class="gh">
+    <h2>照片<span id="meta"></span></h2>
+    <div class="acts">
+      <button id="saveNew" class="btn pri" type="button" disabled>沒有新照片</button>
+      <button id="clear" class="btn" type="button" disabled>全部刪除</button>
+    </div>
+  </div>
+  <p id="dbnote" hidden>這個瀏覽器無法保存照片，重新整理就會消失，請隨時存到相簿。</p>
+  <div id="grid"></div>
+  <button id="more" class="btn" type="button" hidden>顯示更多</button>
+</section>
+
+<style>
+.tips{margin-top:28px;color:var(--dim);font-size:15px;border-top:1px solid var(--line);padding-top:16px}
+.tips h3{color:var(--ink);font-size:17px;margin:0 0 6px}
+.tips ul{margin:0;padding-left:20px}
+.tips li{margin:4px 0}
+</style>
+<section class="tips">
+  <h3>長時間開著當監視相機</h3>
+  <ul>
+    <li>Safari 要一直在前景、螢幕不能鎖。頁面會自動要求螢幕常亮；不支援時請到「設定 › 螢幕顯示與亮度 › 自動鎖定」改成「永不」。</li>
+    <li>用「引導使用模式」把手機鎖在這個畫面，別人碰不到其他 App。</li>
+    <li>接上充電器。偵測會持續用到 GPU，手機會發熱。</li>
+    <li>照片先存在瀏覽器裡，紅點代表還沒存。按「存新照片到相簿」，在分享選單選「儲存影像」。</li>
+    <li>開了 Telegram 推播，每拍一張就會傳一張；網路斷掉時會先排隊，恢復後自動補傳。</li>
+  </ul>
+</section>
+
+<style>
+#viewer{position:fixed;inset:0;background:rgba(0,0,0,.94);display:flex;flex-direction:column;z-index:10;padding:env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left)}
+#vimg{flex:1;min-height:0;width:100%;object-fit:contain}
+.vbar{display:flex;gap:8px;padding:12px 14px;flex-wrap:wrap;align-items:center}
+#vcap{flex:1 1 100%;color:var(--dim);font-size:14px}
+</style>
+<div id="viewer" hidden role="dialog" aria-label="照片">
+  <img id="vimg" alt="">
+  <div class="vbar">
+    <div id="vcap"></div>
+    <button id="vsave" class="btn pri" type="button">存到相簿</button>
+    <button id="vdel" class="btn" type="button">刪除</button>
+    <button id="vclose" class="btn" type="button">關閉</button>
+  </div>
+</div>
+
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow/tfjs@4.22.0/dist/tf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/@tensorflow-models/coco-ssd@2.2.3/dist/coco-ssd.min.js"></script>
+<script>
+{
+const $ = id => document.getElementById(id);
+const video = $('v'), ov = $('ov'), octx = ov.getContext('2d'), stage = $('stage');
+
+/* ---------- 設定 ---------- */
+const CFG_KEY = 'personcam.cfg';
+const cfg = { th: 60, gap: 3, need: 2, stamp: true, box: false, facing: 'environment' };
+try { Object.assign(cfg, JSON.parse(localStorage.getItem(CFG_KEY) || '{}')); } catch (e) {}
+const saveCfg = () => { try { localStorage.setItem(CFG_KEY, JSON.stringify(cfg)); } catch (e) {} };
+
+[['th', '%'], ['gap', ' 秒'], ['need', ' 次']].forEach(([k, unit]) => {
+  const el = $(k), out = $(k + 'o');
+  el.value = cfg[k]; out.textContent = cfg[k] + unit;
+  el.addEventListener('input', () => { cfg[k] = +el.value; out.textContent = el.value + unit; saveCfg(); });
+});
+['stamp', 'box'].forEach(k => {
+  const el = $(k); el.checked = cfg[k];
+  el.addEventListener('change', () => { cfg[k] = el.checked; saveCfg(); });
+});
+const flipLabel = () => { $('flipT').textContent = cfg.facing === 'user' ? '前鏡頭' : '後鏡頭'; };
+flipLabel();
+
+/* ---------- 狀態 ---------- */
+let model = null, modelP = null, stream = null, running = false, timer = null;
+let lastShot = 0, hits = 0, wake = null, shots = [], db = null, showN = 60, cur = null;
+let fpsT = performance.now(), fpsN = 0;
+
+const setStatus = (txt, mode) => { const p = $('pill'); p.textContent = txt; p.dataset.mode = mode || ''; };
+const showMsg = txt => { $('msg').textContent = txt; $('msg').hidden = !txt; };
+const p2 = n => String(n).padStart(2, '0');
+const stamp = t => { const d = new Date(t); return `${d.getFullYear()}-${p2(d.getMonth() + 1)}-${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+const short = t => { const d = new Date(t); return `${p2(d.getMonth() + 1)}/${p2(d.getDate())} ${p2(d.getHours())}:${p2(d.getMinutes())}:${p2(d.getSeconds())}`; };
+const fname = s => `PersonCam_${stamp(s.t).replace(/[-: ]/g, '').replace(/^(\d{8})/, '$1_')}.jpg`;
+const toBlob = (c, q) => new Promise(r => c.toBlob(r, 'image/jpeg', q));
+
+/* ---------- IndexedDB：照片存在瀏覽器 ---------- */
+function openDB() {
+  return new Promise((res, rej) => {
+    const r = indexedDB.open('personcam', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('shots', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+function store(mode, fn) {
+  return new Promise((res, rej) => {
+    if (!db) return res(null);
+    const t = db.transaction('shots', mode), q = fn(t.objectStore('shots'));
+    t.oncomplete = () => res(q ? q.result : null);
+    t.onerror = () => rej(t.error);
+  });
+}
+async function loadShots() {
+  try {
+    db = await openDB();
+    const rows = (await store('readonly', s => s.getAll())) || [];
+    shots = rows.sort((a, b) => b.t - a.t).map(r => ({
+      id: r.id, t: r.t, n: r.n, saved: !!r.saved, sent: r.sent === undefined ? null : r.sent,
+      blob: new Blob([r.img], { type: 'image/jpeg' }),
+      thumb: new Blob([r.th], { type: 'image/jpeg' })
+    }));
+  } catch (e) { db = null; $('dbnote').hidden = false; }
+  renderGallery();
+  tgPump();
+}
+const setFlag = (ids, key, val) => store('readwrite', st => {
+  ids.forEach(id => { const g = st.get(id); g.onsuccess = () => { if (g.result) { g.result[key] = val; st.put(g.result); } }; });
+});
+
+/* ---------- AI 模型（COCO-SSD） ---------- */
+function getModel() {
+  if (!modelP) {
+    modelP = (async () => {
+      if (!window.cocoSsd || !window.tf) throw new Error('AI 函式庫沒有載入，請確認網路連線後重新整理。');
+      await tf.ready();
+      model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      $('hintSub').textContent = '畫面出現人時會自動拍照';
+      return model;
+    })();
+    modelP.catch(() => { modelP = null; $('hintSub').textContent = 'AI 模型載入失敗，按開始會再試一次'; });
+  }
+  return modelP;
+}
+
+/* ---------- 相機 ---------- */
+function fit() {
+  const w = video.videoWidth, h = video.videoHeight;
+  if (!w) return;
+  video.width = w; video.height = h; ov.width = w; ov.height = h;
+  stage.style.aspectRatio = `${w} / ${h}`;
+  stage.style.width = `min(100%, ${(72 * w / h).toFixed(2)}vh)`;
+}
+video.addEventListener('resize', fit);
+
+async function startCam() {
+  stopCam();
+  stream = await navigator.mediaDevices.getUserMedia({
+    audio: false,
+    video: { facingMode: { ideal: cfg.facing }, width: { ideal: 1920 }, height: { ideal: 1080 } }
+  });
+  video.srcObject = stream;
+  await video.play();
+  if (!video.videoWidth) await new Promise(r => video.addEventListener('loadedmetadata', r, { once: true }));
+  fit();
+}
+function stopCam() {
+  if (stream) { stream.getTracks().forEach(t => t.stop()); stream = null; }
+  video.srcObject = null;
+}
+
+/* ---------- 螢幕常亮 ---------- */
+async function keepAwake() {
+  if (!('wakeLock' in navigator)) { $('awake').textContent = '不支援'; return; }
+  try {
+    wake = await navigator.wakeLock.request('screen');
+    $('awake').textContent = '開';
+    wake.addEventListener('release', () => { $('awake').textContent = '關'; });
+  } catch (e) { $('awake').textContent = '關'; }
+}
+function releaseWake() { try { wake && wake.release(); } catch (e) {} wake = null; }
+
+document.addEventListener('visibilitychange', async () => {
+  if (document.visibilityState !== 'visible' || !running) return;
+  await keepAwake();
+  const tr = stream && stream.getVideoTracks()[0];
+  if (!tr || tr.readyState === 'ended' || tr.muted) {
+    try { await startCam(); } catch (e) { stop(); showMsg('回到畫面時相機沒有重新開啟，請再按一次「開始偵測」。'); }
+  }
+});
+
+/* ---------- 偵測迴圈 ---------- */
+function boxes(ctx, ppl, W) {
+  const lw = Math.max(2, W / 300), fs = Math.max(14, Math.round(W / 40));
+  ctx.lineWidth = lw; ctx.font = `700 ${fs}px -apple-system,sans-serif`;
+  ppl.forEach(p => {
+    const [x, y, w, h] = p.bbox, label = `人 ${Math.round(p.score * 100)}%`;
+    ctx.strokeStyle = '#c6f36b'; ctx.strokeRect(x, y, w, h);
+    const tw = ctx.measureText(label).width + fs * 0.6, ty = Math.max(0, y - fs * 1.4);
+    ctx.fillStyle = '#c6f36b'; ctx.fillRect(x, ty, tw, fs * 1.4);
+    ctx.fillStyle = '#0b1f1b'; ctx.fillText(label, x + fs * 0.3, ty + fs * 1.05);
+  });
+}
+
+async function tick() {
+  if (!running) return;
+  try {
+    if (video.readyState >= 2 && video.videoWidth) {
+      const preds = await model.detect(video, 20, 0.25);
+      if (!running) return;
+      const ppl = preds.filter(p => p.class === 'person' && p.score * 100 >= cfg.th);
+      octx.clearRect(0, 0, ov.width, ov.height);
+      boxes(octx, ppl, ov.width);
+      $('ppl').textContent = ppl.length;
+      hits = ppl.length ? hits + 1 : 0;
+      if (hits >= cfg.need && Date.now() - lastShot >= cfg.gap * 1000) {
+        lastShot = Date.now();
+        await shoot(ppl);
+      }
+      fpsN++;
+      const now = performance.now();
+      if (now - fpsT >= 1000) { $('fps').textContent = (fpsN * 1000 / (now - fpsT)).toFixed(1); fpsN = 0; fpsT = now; }
+    }
+  } catch (e) { console.warn(e); }
+  if (running) timer = setTimeout(tick, 100);
+}
+
+/* ---------- 拍照 ---------- */
+async function shoot(ppl) {
+  const w = video.videoWidth, h = video.videoHeight, t = Date.now();
+  const c = document.createElement('canvas'); c.width = w; c.height = h;
+  const x = c.getContext('2d');
+  x.drawImage(video, 0, 0, w, h);
+  if (cfg.box) boxes(x, ppl, w);
+  if (cfg.stamp) {
+    const fs = Math.round(Math.max(16, w / 36)), txt = `${stamp(t)}  ${ppl.length} 人`;
+    x.font = `600 ${fs}px -apple-system,sans-serif`;
+    const tw = x.measureText(txt).width;
+    x.fillStyle = 'rgba(0,0,0,.55)'; x.fillRect(0, h - fs * 1.8, tw + fs * 1.2, fs * 1.8);
+    x.fillStyle = '#fff'; x.fillText(txt, fs * 0.6, h - fs * 0.55);
+  }
+  const blob = await toBlob(c, 0.9);
+  const tc = document.createElement('canvas'), s = 360 / Math.max(w, h);
+  tc.width = Math.round(w * s); tc.height = Math.round(h * s);
+  tc.getContext('2d').drawImage(c, 0, 0, tc.width, tc.height);
+  const thumb = await toBlob(tc, 0.7);
+  const shot = { id: t, t, n: ppl.length, saved: false, sent: tgReady() ? false : null, blob, thumb };
+  shots.unshift(shot);
+  const f = $('flash'); f.classList.add('on'); requestAnimationFrame(() => requestAnimationFrame(() => f.classList.remove('on')));
+  renderGallery();
+  try {
+    const img = await blob.arrayBuffer(), th = await thumb.arrayBuffer();
+    await store('readwrite', st => st.put({ id: t, t, n: shot.n, saved: false, sent: shot.sent, img, th }));
+  } catch (e) { $('dbnote').hidden = false; }
+  tgPump();
+}
+
+/* ---------- Telegram 推播 ---------- */
+const TG = 'https://api.telegram.org/bot';
+const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const tgTokOk = () => /^\d{5,}:[\w-]{30,}$/.test(cfg.tgTok || '');
+const tgReady = () => !!cfg.tgOn && tgTokOk() && String(cfg.tgChat || '').trim() !== '';
+const tgNote = (t, bad) => { const m = $('tgMsg'); m.textContent = t; m.style.color = bad ? 'var(--coral)' : ''; };
+let tgBusy = false, tgErr = '';
+
+// 瀏覽器擋掉回應時，請求其實已送到 Telegram：改用 no-cors，之後不再讀回應
+async function tgCorsBlocked() {
+  if (!navigator.onLine) return false;
+  try { await fetch(TG + cfg.tgTok + '/getMe'); return false; }
+  catch (e) {
+    try { await fetch(TG + cfg.tgTok + '/getMe', { mode: 'no-cors' }); return true; }
+    catch (e2) { return false; }
+  }
+}
+async function tgApi(method, body) {
+  const url = TG + cfg.tgTok + '/' + method;
+  if (cfg.tgOpaque) { await fetch(url, { method: 'POST', body, mode: 'no-cors' }); return null; }
+  let r;
+  try { r = await fetch(url, { method: 'POST', body }); }
+  catch (e) {
+    if (await tgCorsBlocked()) { cfg.tgOpaque = true; saveCfg(); return null; }
+    throw new Error('連不上 Telegram，網路恢復後會自動補傳');
+  }
+  const j = await r.json().catch(() => ({ ok: false, description: 'HTTP ' + r.status }));
+  if (!j.ok) {
+    const err = new Error(j.description || 'HTTP ' + r.status);
+    err.code = j.error_code; err.retry = j.parameters && j.parameters.retry_after;
+    throw err;
+  }
+  return j.result;
+}
+const tgHint = e =>
+  e.code === 401 ? 'Bot Token 不對（Unauthorized）' :
+  /chat not found/i.test(e.message) ? '找不到這個 Chat ID。請先在 Telegram 對你的 Bot 傳一句話。' :
+  /webhook/i.test(e.message) ? '這個 Bot 有設定 webhook，沒辦法這樣查，請手動填 Chat ID。' :
+  /conflict/i.test(e.message) ? '這個 Bot 正被另一個程式讀取訊息，請手動填 Chat ID。' :
+  e.message;
+
+async function tgSend(s) {
+  const fd = new FormData();
+  fd.append('chat_id', String(cfg.tgChat).trim());
+  fd.append('caption', `PersonCam 偵測到 ${s.n} 人\n${stamp(s.t)}`);
+  fd.append('photo', s.blob, fname(s));
+  await tgApi('sendPhoto', fd);
+}
+async function tgPump() {
+  if (tgBusy || !tgReady()) { tgStatus(); return; }
+  tgBusy = true;
+  try {
+    let s;
+    while (tgReady() && (s = shots.filter(x => x.sent === false).sort((a, b) => a.t - b.t)[0])) {
+      try {
+        await tgSend(s);
+        s.sent = true; tgErr = '';
+        setFlag([s.id], 'sent', true).catch(() => {});
+        tgStatus();
+      } catch (e) {
+        tgErr = tgHint(e);
+        if (e.retry) { tgStatus(); await new Promise(r => setTimeout(r, e.retry * 1000 + 300)); continue; }
+        break;
+      }
+    }
+  } finally { tgBusy = false; tgStatus(); }
+}
+setInterval(tgPump, 20000);
+
+function tgStatus() {
+  const line = $('tgLine');
+  $('tgBadge').textContent = !cfg.tgOn ? '關' : tgReady() ? '開' : '未設定';
+  if (!cfg.tgOn) { line.hidden = true; return; }
+  const sent = shots.filter(s => s.sent === true).length, wait = shots.filter(s => s.sent === false).length;
+  line.hidden = false;
+  line.textContent = !tgReady()
+    ? 'Telegram 推播已開啟，但 Bot Token 或 Chat ID 還沒填好'
+    : `Telegram：已傳 ${sent} 張${wait ? ` · 待傳 ${wait} 張` : ''}${tgErr ? ` · ${tgErr}` : ''}${cfg.tgOpaque ? '（瀏覽器無法確認送達）' : ''}`;
+  line.style.color = tgErr || !tgReady() ? 'var(--coral)' : '';
+}
+function syncTg() {
+  const tok = $('tgTok').value.trim(), chat = $('tgChat').value.trim();
+  if (tok !== cfg.tgTok) cfg.tgOpaque = false;
+  cfg.tgTok = tok; cfg.tgChat = chat; cfg.tgOn = $('tgOn').checked;
+  tgErr = ''; saveCfg(); tgStatus();
+}
+$('tgOn').checked = !!cfg.tgOn; $('tgTok').value = cfg.tgTok || ''; $('tgChat').value = cfg.tgChat || '';
+['tgOn', 'tgTok', 'tgChat'].forEach(id => $(id).addEventListener('change', () => { syncTg(); tgPump(); }));
+
+$('tgTest').addEventListener('click', async () => {
+  syncTg();
+  if (!tgTokOk()) return tgNote('Bot Token 格式不對，應該長得像 123456789:AA…', true);
+  if (!cfg.tgChat) return tgNote('請先填 Chat ID，或按「找 Chat ID」。', true);
+  tgNote('傳送中…');
+  try {
+    const fd = new FormData();
+    fd.append('chat_id', cfg.tgChat);
+    fd.append('text', `PersonCam 測試訊息 ${stamp(Date.now())}`);
+    await tgApi('sendMessage', fd);
+    tgNote(cfg.tgOpaque ? '已送出，但瀏覽器讀不到回應，請看 Telegram 有沒有收到。' : '成功，請看 Telegram。');
+    if (!cfg.tgOn) tgNote($('tgMsg').textContent + ' 記得勾選上面的「拍到照片就傳到 Telegram」。');
+  } catch (e) { tgNote('失敗：' + tgHint(e), true); }
+});
+$('tgFind').addEventListener('click', async () => {
+  syncTg();
+  if (!tgTokOk()) return tgNote('先填 Bot Token。', true);
+  tgNote('查詢中…'); $('tgChats').innerHTML = '';
+  try {
+    const res = await tgApi('getUpdates', new FormData());
+    if (res === null) return tgNote('瀏覽器讀不到 Telegram 的回應，請手動填 Chat ID。', true);
+    const found = new Map();
+    res.forEach(u => {
+      const m = u.message || u.edited_message || u.channel_post || u.my_chat_member, c = m && m.chat;
+      if (c) found.set(String(c.id), c.title || [c.first_name, c.last_name].filter(Boolean).join(' ') || c.username || c.type);
+    });
+    if (!found.size) return tgNote('沒找到對話。請先在 Telegram 對你的 Bot 傳一句話（例如 /start），再按一次。', true);
+    $('tgChats').innerHTML = [...found].map(([id, name]) => `<button type="button" class="btn" data-chat="${esc(id)}">${esc(name)}（${esc(id)}）</button>`).join('');
+    tgNote('點一下要接收照片的對話：');
+  } catch (e) { tgNote('失敗：' + tgHint(e), true); }
+});
+$('tgChats').addEventListener('click', e => {
+  const b = e.target.closest('[data-chat]');
+  if (!b) return;
+  $('tgChat').value = b.dataset.chat; $('tgChats').innerHTML = '';
+  syncTg();
+  tgNote('已填入 Chat ID，按「傳測試訊息」試試看。');
+});
+
+/* ---------- 開始 / 停止 ---------- */
+function errText(e) {
+  if (e && e.name === 'NotAllowedError') return '相機權限被拒絕。請到 iPhone「設定 › App › Safari › 相機」改成「詢問」或「允許」，再重新整理這頁。';
+  if (e && (e.name === 'NotFoundError' || e.name === 'OverconstrainedError')) return '找不到可用的相機。';
+  if (e && e.name === 'NotReadableError') return '相機正被其他 App 使用，請先關掉再試。';
+  return (e && e.message) || '無法啟動。';
+}
+async function start() {
+  showMsg('');
+  if (!window.isSecureContext || !(navigator.mediaDevices && navigator.mediaDevices.getUserMedia)) {
+    setStatus('需要 https', 'err');
+    showMsg('瀏覽器只允許 https 網址使用相機。請把這個檔案放到 GitHub Pages 之類的 https 空間，再用 Safari 打開網址。');
+    return;
+  }
+  $('go').disabled = true;
+  try {
+    setStatus('開啟相機…', 'load');
+    await startCam();
+    setStatus('載入 AI…', 'load');
+    await getModel();
+    running = true; hits = 0; lastShot = 0; fpsN = 0; fpsT = performance.now();
+    await keepAwake();
+    setStatus('偵測中', 'on');
+    $('go').textContent = '停止'; $('go').classList.add('on');
+    $('hint').hidden = true; stage.classList.add('running');
+    tick();
+  } catch (e) {
+    stop();
+    setStatus('無法啟動', 'err');
+    showMsg(errText(e));
+  } finally { $('go').disabled = false; }
+}
+function stop() {
+  running = false; clearTimeout(timer);
+  stopCam(); releaseWake();
+  octx.clearRect(0, 0, ov.width, ov.height);
+  setStatus('待機');
+  $('go').textContent = '開始偵測'; $('go').classList.remove('on');
+  $('hint').hidden = false; stage.classList.remove('running');
+  $('fps').textContent = '–'; $('ppl').textContent = '0';
+  if (!wake) $('awake').textContent = '–';
+}
+$('go').addEventListener('click', () => running ? stop() : start());
+$('flip').addEventListener('click', async () => {
+  cfg.facing = cfg.facing === 'user' ? 'environment' : 'user';
+  saveCfg(); flipLabel();
+  if (running) { try { await startCam(); } catch (e) { stop(); showMsg(errText(e)); } }
+});
+
+/* ---------- 相簿 ---------- */
+function renderGallery() {
+  const unsaved = shots.filter(s => !s.saved).length;
+  const mb = shots.reduce((a, s) => a + s.blob.size, 0) / 1048576;
+  $('shotsN').textContent = shots.length;
+  $('meta').textContent = shots.length ? `${shots.length} 張 · ${mb.toFixed(1)} MB` : '';
+  $('saveNew').disabled = !unsaved;
+  $('saveNew').textContent = unsaved ? `存新照片到相簿（${Math.min(unsaved, 30)}${unsaved > 30 ? ` / ${unsaved}` : ''}）` : '沒有新照片';
+  $('clear').disabled = !shots.length;
+  const list = shots.slice(0, showN);
+  $('grid').innerHTML = list.length
+    ? list.map(s => {
+        s.url = s.url || URL.createObjectURL(s.thumb);
+        return `<button type="button" class="th${s.saved ? '' : ' new'}" data-id="${s.id}" aria-label="${short(s.t)} 的照片"><img src="${s.url}" alt=""><span>${short(s.t)}</span></button>`;
+      }).join('')
+    : '<p class="empty">還沒有照片。按「開始偵測」後，畫面出現人就會自動拍下來。</p>';
+  $('more').hidden = shots.length <= showN;
+  tgStatus();
+}
+
+async function saveShots(list) {
+  if (!list.length) return;
+  const files = list.map(s => new File([s.blob], fname(s), { type: 'image/jpeg' }));
+  if (navigator.canShare && navigator.canShare({ files })) {
+    try { await navigator.share({ files }); }
+    catch (e) { if (e.name !== 'AbortError') showMsg('分享失敗：' + e.message); return; }
+  } else {
+    for (const f of files) {
+      const a = document.createElement('a');
+      a.href = URL.createObjectURL(f); a.download = f.name;
+      document.body.appendChild(a); a.click(); a.remove();
+      setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+      await new Promise(r => setTimeout(r, 300));
+    }
+  }
+  list.forEach(s => { s.saved = true; });
+  try { await setFlag(list.map(s => s.id), 'saved', true); } catch (e) {}
+  renderGallery();
+}
+
+async function removeShots(list) {
+  const ids = new Set(list.map(s => s.id));
+  list.forEach(s => { if (s.url) URL.revokeObjectURL(s.url); });
+  shots = shots.filter(s => !ids.has(s.id));
+  try { await store('readwrite', st => { ids.forEach(id => st.delete(id)); }); } catch (e) {}
+  renderGallery();
+}
+
+$('saveNew').addEventListener('click', () => {
+  const batch = shots.filter(s => !s.saved).slice(-30).reverse();
+  saveShots(batch);
+});
+$('clear').addEventListener('click', () => {
+  const unsaved = shots.filter(s => !s.saved).length;
+  if (confirm(`刪除全部 ${shots.length} 張照片？${unsaved ? `其中 ${unsaved} 張還沒存到相簿。` : ''}`)) removeShots(shots.slice());
+});
+$('more').addEventListener('click', () => { showN += 60; renderGallery(); });
+
+/* ---------- 單張檢視 ---------- */
+function openView(s) {
+  if (!s) return;
+  cur = s;
+  if ($('vimg').src) URL.revokeObjectURL($('vimg').src);
+  $('vimg').src = URL.createObjectURL(s.blob);
+  $('vcap').textContent = `${stamp(s.t)} · ${s.n} 人${s.saved ? ' · 已存到相簿' : ''}`;
+  $('viewer').hidden = false;
+}
+function closeView() {
+  if ($('vimg').src) URL.revokeObjectURL($('vimg').src);
+  $('vimg').removeAttribute('src');
+  $('viewer').hidden = true; cur = null;
+}
+$('grid').addEventListener('click', e => {
+  const b = e.target.closest('.th');
+  if (b) openView(shots.find(s => s.id === +b.dataset.id));
+});
+$('vclose').addEventListener('click', closeView);
+$('vsave').addEventListener('click', async () => { if (cur) { const s = cur; await saveShots([s]); if (cur === s) openView(s); } });
+$('vdel').addEventListener('click', async () => { if (cur) { const s = cur; closeView(); await removeShots([s]); } });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('viewer').hidden) closeView(); });
+
+/* ---------- 啟動 ---------- */
+loadShots();
+getModel().catch(() => {});
+}
+</script>
+</body>
+</html>
